@@ -1,0 +1,443 @@
+== [1/4] 健康检查与已注册适配器 ==
+{
+    "status": "ok",
+    "service": "qc-lora-batch",
+    "version": "1.0.0",
+    "time": 1796664288.5769765,
+    "base": {
+        "version": "base-w-v1",
+        "shape": [
+            32,
+            6
+        ],
+        "dtype": "float64"
+    },
+    "adapters": [
+        {
+            "name": "line_assembly",
+            "current_version": "v1",
+            "rank": 4,
+            "A_shape": [
+                32,
+                4
+            ],
+            "B_shape": [
+                4,
+                6
+            ],
+            "dtype": "float64",
+            "fingerprint": "70345fed7b6a3250-6f4dd4accc4336d7",
+            "versions": [
+                "v1"
+            ]
+        },
+        {
+            "name": "line_packaging",
+            "current_version": "v1",
+            "rank": 8,
+            "A_shape": [
+                32,
+                8
+            ],
+            "B_shape": [
+                8,
+                6
+            ],
+            "dtype": "float64",
+            "fingerprint": "0e4509046887ba3a-e6edccba43eed99e",
+            "versions": [
+                "v1"
+            ]
+        },
+        {
+            "name": "line_rework",
+            "current_version": "v1",
+            "rank": 2,
+            "A_shape": [
+                32,
+                2
+            ],
+            "B_shape": [
+                2,
+                6
+            ],
+            "dtype": "float64",
+            "fingerprint": "d7f68e36f37cff0e-e0cd10103dd891ba",
+            "versions": [
+                "v1"
+            ]
+        }
+    ]
+}
+
+== [2/4] 混批推理：examples/sample_request.json（19 条 / 3 条线 / 双预算 / auto）==
+{
+    "ok": true,
+    "service": "qc-lora-batch",
+    "logits": [
+        [
+            -1.950061111452236,
+            2.542827523203914,
+            3.2516656639218695,
+            -2.8809008152365907,
+            5.900295172891307,
+            1.2352421007926575
+        ],
+        [
+            -0.047502555646101396,
+            3.1509607582391537,
+            0.6007217609764498,
+            4.748084974465279,
+            -0.6786757471491015,
+            2.397504525082217
+        ],
+        [
+            -1.8112975861443972,
+            2.3308735319705383,
+            1.6368876120047358,
+            0.1421229491058782,
+            -1.8030810589388149,
+            -0.8178430233001829
+        ],
+        [
+            -1.0769580265295882,
+            3.461202487768972,
+            2.7638699752331757,
+            0.8051186660911896,
+            0.7484618929800382,
+            -1.0641200075506005
+        ],
+        [
+            -5.1130722060472005,
+            -0.24561414340627954,
+            -1.51129104295748,
+            -0.45998080945177633,
+            -3.019912938447581,
+            1.2157883184263716
+        ],
+        [
+            -3.462463759004507,
+            -0.28749846908811183,
+            -1.9690355610884869,
+            -2.207137709497508,
+            1.0443783036605494,
+            0.7815085142716534
+        ],
+        [
+            4.294807234113327,
+            0.0007725369165120029,
+            0.08343967461553378,
+            0.8608273912561527,
+            0.5356847848947,
+            0.030396514518538836
+        ],
+        [
+            3.3823498396734277,
+            -2.4750673775946197,
+            -0.43309452784018243,
+            -0.9575289085703145,
+            0.178804778165381,
+            -5.1203040966944595
+        ],
+        [
+            -3.1586374212231654,
+            1.039225226926868,
+            -2.4090192255344025,
+            5.194916257643021,
+            -4.610286343093174,
+            1.6733169204703355
+        ],
+        [
+            -1.1897434200295967,
+            2.029528598376609,
+            -0.15197108913152274,
+            -2.640167127547533,
+            -0.2669552005868595,
+            1.3441587754747444
+        ],
+        [
+            -2.1819618026367755,
+            -0.6643361438182698,
+            3.2255651764373834,
+            -1.0316572990452906,
+            3.2345864930002732,
+            2.64472857231766
+        ],
+        [
+            -1.7499625453380432,
+            0.12474266672814602,
+            -0.4533814400401716,
+            -0.9805568950533544,
+            -5.449982046500493,
+            0.15460951477670037
+        ],
+        [
+            0.19030085806552854,
+            1.2835377533108034,
+            0.3408315007381775,
+            3.276445666045734,
+            -2.5774614179688977,
+            -1.674184826270798
+        ],
+        [
+            1.8180236394012588,
+            -0.8994764361115979,
+            -3.1374097173666007,
+            -3.4292833456262075,
+            0.7307984576458028,
+            1.8839909636114744
+        ],
+        [
+            1.0822106265462679,
+            -0.31560431950084983,
+            0.010636482950830528,
+            2.1277502046443684,
+            -4.620704764197937,
+            2.26554352319298
+        ],
+        [
+            -2.510777823214801,
+            -2.136059880557586,
+            -4.260808421411896,
+            -2.1134244734209053,
+            -9.910058561419236,
+            4.445617517673486
+        ],
+        [
+            3.745246330530508,
+            3.018116058586764,
+            3.0104231490453635,
+            1.0919791189988362,
+            8.76893236040765,
+            -8.413353712508597
+        ],
+        [
+            3.8521154553625934,
+            2.677824734244141,
+            -0.23249706754273208,
+            -2.4024509596164374,
+            4.135047497338551,
+            -1.1125987836890836
+        ],
+        [
+            -3.382706967139889,
+            -0.19631740097123396,
+            -2.716172255668454,
+            -1.9479948505793483,
+            -1.0993870825021075,
+            -1.454379723304138
+        ]
+    ],
+    "item_count": 19,
+    "logit_dim": 6,
+    "dtype": "float64",
+    "base_version": "base-w-v1",
+    "versions": {
+        "line_assembly": "v1",
+        "line_packaging": "v1",
+        "line_rework": "v1"
+    },
+    "item_versions": [
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1",
+        "v1"
+    ],
+    "usage": {
+        "macs": 6180,
+        "mac_budget": 100000,
+        "mac_within_budget": true,
+        "weight_bytes_peak": 1536,
+        "weight_bytes_budget": 65536,
+        "weight_bytes_within_budget": true,
+        "gemm_count": 7,
+        "elapsed_ms": 0.3039,
+        "float64_bytes_per_element": 8
+    },
+    "groups": [
+        {
+            "adapter": "line_assembly",
+            "version": "v1",
+            "item_indices": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9
+            ],
+            "count": 10,
+            "rank": 4,
+            "strategy": "fused",
+            "macs": 2688,
+            "weight_bytes_peak": 1536,
+            "macs_fused": 2688,
+            "macs_lowrank": 3440,
+            "bytes_fused_required": 1536,
+            "macs_actual": 2688,
+            "elapsed_ms": 0.2104,
+            "weight_bytes_peak_actual": 1536
+        },
+        {
+            "adapter": "line_packaging",
+            "version": "v1",
+            "item_indices": [
+                10,
+                11,
+                12,
+                13,
+                14,
+                15
+            ],
+            "count": 6,
+            "rank": 8,
+            "strategy": "fused",
+            "macs": 2688,
+            "weight_bytes_peak": 1536,
+            "macs_fused": 2688,
+            "macs_lowrank": 2976,
+            "bytes_fused_required": 1536,
+            "macs_actual": 2688,
+            "elapsed_ms": 0.0473,
+            "weight_bytes_peak_actual": 1536
+        },
+        {
+            "adapter": "line_rework",
+            "version": "v1",
+            "item_indices": [
+                16,
+                17,
+                18
+            ],
+            "count": 3,
+            "rank": 2,
+            "strategy": "lowrank",
+            "macs": 804,
+            "weight_bytes_peak": 0,
+            "macs_fused": 960,
+            "macs_lowrank": 804,
+            "bytes_fused_required": 1536,
+            "macs_actual": 804,
+            "elapsed_ms": 0.0282,
+            "weight_bytes_peak_actual": 0
+        }
+    ],
+    "plan": {
+        "strategy_pref": "auto",
+        "feasible": true,
+        "total_macs": 6180,
+        "weight_bytes_peak": 1536,
+        "mac_budget": 100000,
+        "weight_bytes_budget": 65536,
+        "fused_bytes_required": 1536,
+        "groups": [
+            {
+                "adapter": "line_assembly",
+                "version": "v1",
+                "item_indices": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ],
+                "count": 10,
+                "rank": 4,
+                "strategy": "fused",
+                "macs": 2688,
+                "weight_bytes_peak": 1536,
+                "macs_fused": 2688,
+                "macs_lowrank": 3440,
+                "bytes_fused_required": 1536
+            },
+            {
+                "adapter": "line_packaging",
+                "version": "v1",
+                "item_indices": [
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15
+                ],
+                "count": 6,
+                "rank": 8,
+                "strategy": "fused",
+                "macs": 2688,
+                "weight_bytes_peak": 1536,
+                "macs_fused": 2688,
+                "macs_lowrank": 2976,
+                "bytes_fused_required": 1536
+            },
+            {
+                "adapter": "line_rework",
+                "version": "v1",
+                "item_indices": [
+                    16,
+                    17,
+                    18
+                ],
+                "count": 3,
+                "rank": 2,
+                "strategy": "lowrank",
+                "macs": 804,
+                "weight_bytes_peak": 0,
+                "macs_fused": 960,
+                "macs_lowrank": 804,
+                "bytes_fused_required": 1536
+            }
+        ]
+    },
+    "served_at": 1796664288.6202753
+}
+
+== [3/4] 运行中替换 line_assembly 并换秩（r=5），随后新批次评分 ==
+== 运行中替换 line_assembly（新秩 r=5，float64 随机权重）==
+  替换成功：version=demo-r5 rank=5 A=[32, 5] B=[5, 6]
+  服务提示：适配器 line_assembly 已替换为版本 demo-r5（秩 r=5，float64）；新请求立即生效，在途批次继续使用受理时的旧版本。
+== 替换后立即发起新批次（4 条 line_assembly）==
+  返回 4 条原序 logits，维度 6（dtype=float64）
+  版号 versions = {"line_assembly": "demo-r5"}
+  实际用量 usage = {"macs": 1528, "mac_budget": 1000000, "mac_within_budget": true, "weight_bytes_peak": 0, "weight_bytes_budget": 65536, "weight_bytes_within_budget": true, "gemm_count": 3, "elapsed_ms": 0.0934, "float64_bytes_per_element": 8}
+  分组方案 groups:
+    - line_assembly@demo-r5 n=4 r=5 strategy=lowrank macs=1528 bytes_peak=0 0.0861ms
+  第 1 条 logits（前 6 维）=  [-2.6171, -2.4873, -1.465, -1.79, 0.4843, 1.4103]
+CLIENT_OK replace
+
+== [4/4] 两项额度限制的拒绝/回退演示 ==
+== 额度限制 1：mac_budget=1（低于任何路径的主乘下限），应在推理前 400 拒绝 ==
+  HTTP 400 code=BUDGET_INFEASIBLE
+  reason: 乘加数预算不足：本批 3 个适配器组、共 19 条样本，选定组合核算为 6,372 次 MAC，超过上限 1。auto 已在字节约束内为每组选择 MAC 最小的路径，该最小组合仍需 6,372 次乘加。 两条路径都必须完成的主矩阵乘 X@W/X@(W+AB) 至少需要 3,648 次 MAC；不考虑字节约束时逐组最优组合下限为 6,372。请提高 mac_budget、减少样本数或改用更省的计算路径。
+== 额度限制 2：强制 fused 且 weight_bytes_budget=1024（fused 需 1536 字节），应 400 拒绝 ==
+  HTTP 400 code=BUDGET_INFEASIBLE
+  reason: 额外完整权重矩阵字节预算不足：强制 fused 路径 X(W+AB) 需要物化 d×c=32×6 的 float64 中间完整权重 AB（合并后的 W+AB 复用同一存储），峰值 1,536 字节；本批上限仅 1,024 字节。可将 weight_bytes_budget 提高到 ≥1,536，或改用 strategy="lowrank" （XW+(XA)B，不产生 d×c 完整附加权重，整批 lowrank 核算为 7,600 次 MAC），或使用 strategy="auto" 由规划器在预算内自动选择。
+== 对照：auto + 同样 1024 字节上限，规划器自动改走 lowrank，应成功 ==
+  HTTP 200；峰值字节=0；策略=['lowrank', 'lowrank', 'lowrank']
+CLIENT_OK budget
+
+API_EXAMPLE_OK

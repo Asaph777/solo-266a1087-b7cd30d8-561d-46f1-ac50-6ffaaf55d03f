@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# 运行产物与日志（reports/ 中的自测报告作为交付证据保留，故不忽略目录内 json/log 时按需处理）
+*.log
+/tmp/
+
+# 编辑器/系统
+.DS_Store
+.idea/
+.vscode/

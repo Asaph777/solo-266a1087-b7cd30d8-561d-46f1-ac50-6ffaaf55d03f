@@ -1,0 +1,59 @@
+{
+  "d": 32,
+  "c": 6,
+  "dtype": "float64",
+  "seed": 20261207,
+  "description": "质检线共享线性分类底座 W 与各线 LoRA 适配器 A/B 的本地 float64 样例",
+  "base": {
+    "file": "W.npy",
+    "shape": [
+      32,
+      6
+    ],
+    "version": "base-w-v1"
+  },
+  "adapters": {
+    "line_assembly": {
+      "version": "v1",
+      "rank": 4,
+      "A_shape": [
+        32,
+        4
+      ],
+      "B_shape": [
+        4,
+        6
+      ],
+      "A_file": "adapters/line_assembly__A.npy",
+      "B_file": "adapters/line_assembly__B.npy"
+    },
+    "line_packaging": {
+      "version": "v1",
+      "rank": 8,
+      "A_shape": [
+        32,
+        8
+      ],
+      "B_shape": [
+        8,
+        6
+      ],
+      "A_file": "adapters/line_packaging__A.npy",
+      "B_file": "adapters/line_packaging__B.npy"
+    },
+    "line_rework": {
+      "version": "v1",
+      "rank": 2,
+      "A_shape": [
+        32,
+        2
+      ],
+      "B_shape": [
+        2,
+        6
+      ],
+      "A_file": "adapters/line_rework__A.npy",
+      "B_file": "adapters/line_rework__B.npy"
+    }
+  }
+}
