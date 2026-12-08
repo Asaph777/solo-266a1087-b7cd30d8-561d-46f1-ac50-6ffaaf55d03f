@@ -64,3 +64,19 @@ class BudgetInfeasible(QcError):
 
     def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
         super().__init__(message, details)
+
+
+class NonFiniteComputation(QcError):
+    """矩阵乘或相加产出了 NaN/Inf 等非有限值，本批无法给出可信评分。
+
+    与请求输入本身含 NaN/Inf（:class:`FeatureInvalid`，400）不同：这里输入与
+    权重都是有限值，非有限值是在数值计算过程中溢出/相消产生的。auto 路径
+    尝试同版快照切换另一路径仍失败、或剩余预算不足以完成切换时返回本错误，
+    整批不出分，details 写明出错产线、版号、环节与实际用量。
+    """
+
+    code = "NON_FINITE_RESULT"
+    http_status = 422
+
+    def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
+        super().__init__(message, details)

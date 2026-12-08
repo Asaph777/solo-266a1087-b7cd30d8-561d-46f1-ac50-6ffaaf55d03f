@@ -161,11 +161,27 @@ class WeightRegistry:
                 "versions": [s.summary() for v, s in sorted(table.items())],
             }
 
+    def activate(self, name: str, version: str) -> AdapterSnapshot:
+        """把适配器的当前生效版切回一个**已存在**的历史版本（不新建快照）。
+
+        用于运维回滚（例如非有限值演示后恢复样例 v1）；在途批次已钉住的
+        快照不受影响，新请求立即使用被激活的版本。
+        """
+        with self._lock:
+            table = self._versions.get(name)
+            if not table or version not in table:
+                raise AdapterNotFound(
+                    f"适配器 {name!r} 没有版本 {version!r}；"
+                    f"可用版本：{sorted(table.keys()) if table else []}"
+                )
+            self._current[name] = version
+            return table[version]
+
     def pin(self, names: list[str]) -> PinnedWeights:
         """受理时调用：把本批涉及的适配器当前版本一次性钉住。
 
         锁内只做引用解析；返回的 :class:`PinnedWeights` 之后不再受
-        ``replace`` 影响。重复名称只解析一次。
+        ``replace`` / ``activate`` 影响。重复名称只解析一次。
         """
         unique: list[str] = []
         for n in names:

@@ -45,7 +45,11 @@ import numpy as np  # noqa: E402
 import yaml  # noqa: E402
 
 from app.costs import GroupSpec, plan_batch  # noqa: E402
-from app.engine import execute_batch  # noqa: E402
+from app.engine import (  # noqa: E402
+    NonFiniteResultError,
+    execute_batch,
+    execute_batch_auto,
+)
 from app.errors import BudgetInfeasible  # noqa: E402
 from app.weights import WeightRegistry, load_registry  # noqa: E402
 
@@ -585,6 +589,254 @@ def main() -> int:
             check("T12d 换秩后新批次使用 v2(r=16) 且数值一致",
                   plan2.groups[0].rank == 16 and max_err2 < 1e-8,
                   f"max_abs_err={max_err2:.3e} macs={exec2.macs}")
+
+        # ---- 12.5 非有限值（NaN/Inf）防护、auto 同版快照路径切换与额度不足 ----
+        nf_rng = np.random.default_rng(20261208)
+        # 用独立版号避免与 T10/T11 换版相互干扰；结束后激活回 v1。
+        ovf_version = "t15-overflow-r2"
+        A_ovf = (nf_rng.normal(size=(D, 2)) * 1e200).astype(np.float64)
+        B_ovf = (nf_rng.normal(size=(2, C)) * 1e200).astype(np.float64)
+        check("T15-pre 替换权重本身全部有限（仅数值巨大）",
+              np.isfinite(A_ovf).all() and np.isfinite(B_ovf).all())
+        st, resp = http_request("POST", base + "/admin/adapters/line_rework/replace",
+                                {"A": A_ovf.tolist(), "B": B_ovf.tolist(), "version": ovf_version})
+        check("T15-pre 注册可溢出适配器版本", st == 200 and resp.get("ok"), f"HTTP {st} {resp.get('error', '')}")
+
+        n_ovf = 8  # n=8/r=2 时 fused(1920) < lowrank(2144)，auto 先选 fused
+        X_ovf = (nf_rng.normal(size=(n_ovf, D)) * 1e-210).astype(np.float64)
+        ovf_items = [{"features": x.tolist(), "adapter": "line_rework"} for x in X_ovf]
+        # 参考 lowrank 结果（恢复后的期望输出）
+        ref_lr = X_ovf @ W + (X_ovf @ A_ovf) @ B_ovf
+        check("T15-pre 小特征下 lowrank 全程有限而 fused 合并乘法溢出",
+              np.isfinite(ref_lr).all() and not np.isfinite(A_ovf @ B_ovf).all())
+
+        # T15a：auto 融合路径 A@B 溢出 -> 同版快照切 lowrank，整批成功、原序正确
+        st, resp = http_request("POST", base + "/infer",
+                                {"items": ovf_items, "strategy": "auto",
+                                 "mac_budget": 10**12, "weight_bytes_budget": 65536})
+        t15a_ok = (st == 200 and resp.get("ok") and resp.get("recovered") is True
+                   and resp["fallback_count"] == 1)
+        if t15a_ok:
+            g0 = resp["groups"][0]
+            ev = resp["fallback_events"][0]
+            t15a_ok = (
+                g0["planned_strategy"] == "fused" and g0["strategy"] == "lowrank"
+                and g0["recovered"] is True
+                and ev["from_strategy"] == "fused" and ev["to_strategy"] == "lowrank"
+                and ev["failure_stage"] == "A@B(merge)"
+                and ev["version"] == ovf_version
+            )
+            logits = np.asarray(resp["logits"], dtype=np.float64)
+            t15a_ok = t15a_ok and logits.shape == (n_ovf, C) and np.array_equal(logits, ref_lr)
+            # 失败尝试计入整批 MAC：384(失败 A@B) + 2144(重算 lowrank) = 2528
+            t15a_ok = t15a_ok and resp["usage"]["macs"] == 2528
+            t15a_ok = t15a_ok and resp["usage"]["failed_attempt_macs"] == 384
+            t15a_ok = t15a_ok and resp["usage"]["successful_macs"] == 2144
+        check("T15a auto 融合路径溢出后同版快照切 lowrank 恢复，原序 logits 正确且失败 MAC 计入",
+              t15a_ok, f"HTTP {st} {json.dumps(resp, ensure_ascii=False)[:500]}")
+
+        # T15b：显式 fused 不切换，422 结构化错误（产线/版号/环节/实际用量齐全）
+        st, resp = http_request("POST", base + "/infer",
+                                {"items": ovf_items, "strategy": "fused",
+                                 "mac_budget": 10**12, "weight_bytes_budget": 65536})
+        err = resp.get("error", {})
+        det = err.get("details", {})
+        fg = det.get("failed_group", {})
+        t15b_ok = (
+            st == 422 and err.get("code") == "NON_FINITE_RESULT"
+            and fg.get("adapter") == "line_rework" and fg.get("version") == ovf_version
+            and fg.get("stage") == "A@B(merge)" and fg.get("strategy") == "fused"
+            and det.get("recovery", {}).get("reason") == "EXPLICIT_STRATEGY_NO_SWITCH"
+            and det.get("actual_usage", {}).get("macs") == 384
+            and all(k in err.get("message", "") for k in ("产线", "版号", "环节", "MAC"))
+            and "logits" not in resp
+        )
+        check("T15b 显式 fused 不切换：422 NON_FINITE_RESULT 写明产线/版号/环节/用量且整批不出分",
+              t15b_ok, f"HTTP {st} {json.dumps(resp, ensure_ascii=False)[:500]}")
+
+        # T15c：额度不足，恢复前预检失败 -> 422，原因与预留核算明细齐全
+        st, resp = http_request("POST", base + "/infer",
+                                {"items": ovf_items, "strategy": "auto",
+                                 "mac_budget": 1920, "weight_bytes_budget": 65536})
+        err = resp.get("error", {})
+        rec = err.get("details", {}).get("recovery", {})
+        t15c_ok = (
+            st == 422 and err.get("code") == "NON_FINITE_RESULT"
+            and rec.get("reason") == "RECOVERY_MAC_BUDGET_EXCEEDED"
+            and rec.get("projected_total_macs") == 2528
+            and rec.get("spent_macs_including_failed_attempt") == 384
+            and rec.get("retry_macs") == 2144
+            and err["details"]["actual_usage"]["macs"] == 384
+        )
+        check("T15c 额度不足无法恢复：422 且给出失败用量/重算需求/合计超限核算",
+              t15c_ok, f"HTTP {st} {json.dumps(resp, ensure_ascii=False)[:500]}")
+
+        # T15d：预算恰好等于恢复合计（边界含等号）-> 恢复成功
+        st, resp = http_request("POST", base + "/infer",
+                                {"items": ovf_items, "strategy": "auto",
+                                 "mac_budget": 2528, "weight_bytes_budget": 65536})
+        check("T15d MAC 预算=恢复合计 2528（含失败尝试）时恢复成功且用量精确",
+              st == 200 and resp.get("recovered") is True
+              and resp["usage"]["macs"] == 2528 and resp["usage"]["mac_within_budget"] is True,
+              f"HTTP {st} {json.dumps(resp, ensure_ascii=False)[:300]}")
+
+        # T15e：混批——已算好的组不重算，且恢复前为其他未完成组预留预算
+        # 服务端 line_assembly 可能已被 T10 换版/换秩：以 /health 的当前版号为准，
+        # 再从本地 known 复核表取对应权重（T10 替换时已同步登记）。
+        st_h, health_now = http_request("GET", base + "/health")
+        asm_health = next(a for a in health_now["adapters"] if a["name"] == "line_assembly")
+        asm_version_now = asm_health["current_version"]
+        rank_as_now = asm_health["rank"]
+        A_as_now, B_as_now = known["line_assembly"][asm_version_now]
+        asm_fused_macs = D * rank_as_now * C + n_ovf * D * C
+        asm_lowrank_macs = (n_ovf * D * C + n_ovf * D * rank_as_now
+                            + n_ovf * rank_as_now * C)
+        asm_min_macs = min(asm_fused_macs, asm_lowrank_macs)
+        X_norm = (nf_rng.normal(size=(n_ovf, D)) * 0.8).astype(np.float64)
+        mixed_items = []
+        for i in range(n_ovf):  # 交错排列，检验原序回填
+            mixed_items.append({"features": X_ovf[i].tolist(), "adapter": "line_rework"})
+            mixed_items.append({"features": X_norm[i].tolist(), "adapter": "line_assembly"})
+        ref_mixed = np.empty((2 * n_ovf, C), dtype=np.float64)
+        ref_mixed[0::2] = ref_lr                                   # rework 恢复后 lowrank
+        ref_mixed[1::2] = X_norm @ ((A_as_now @ B_as_now) + W)    # assembly 仍 fused
+        st, resp = http_request("POST", base + "/infer",
+                                {"items": mixed_items, "strategy": "auto",
+                                 "mac_budget": 10**12, "weight_bytes_budget": 65536})
+        t15e_ok = False
+        if st == 200 and resp.get("recovered"):
+            grp = {g["adapter"]: g for g in resp["groups"]}
+            logits = np.asarray(resp["logits"], dtype=np.float64)
+            t15e_ok = (
+                np.array_equal(logits, ref_mixed)
+                and grp["line_rework"]["strategy"] == "lowrank"
+                and grp["line_rework"]["planned_strategy"] == "fused"
+                and grp["line_assembly"]["strategy"] == "fused"
+                and grp["line_assembly"]["recovered"] is False
+                and grp["line_assembly"]["failed_attempts"] == []
+                # 失败尝试 384 + rework 重算 2144 + assembly 未失败组实际 MAC
+                and resp["usage"]["macs"] == 384 + 2144 + grp["line_assembly"]["macs_actual"]
+                and resp["usage"]["weight_bytes_peak"] == D * C * 8
+            )
+        check("T15e 混批回退：失败组切换、已算好组不重算、原序正确、字节峰值计入完整权重",
+              t15e_ok, f"HTTP {st} rank_as={rank_as_now} "
+                       f"{json.dumps(resp, ensure_ascii=False)[:300]}")
+
+        # 同混批在紧张预算下：G1 失败耗 384，重算 2144，G2 至少 asm_min_macs
+        recovery_total = 384 + 2144 + asm_min_macs
+        st_tight, resp_tight = http_request(
+            "POST", base + "/infer",
+            {"items": mixed_items, "strategy": "auto",
+             "mac_budget": recovery_total - 1, "weight_bytes_budget": 65536})
+        st_okb, resp_ok = http_request(
+            "POST", base + "/infer",
+            {"items": mixed_items, "strategy": "auto",
+             "mac_budget": recovery_total, "weight_bytes_budget": 65536})
+        t15f_ok = (
+            st_tight == 422
+            and resp_tight["error"]["details"]["recovery"]["reason"] == "RECOVERY_MAC_BUDGET_EXCEEDED"
+            and resp_tight["error"]["details"]["recovery"]["remaining_groups_minimum_macs"] == asm_min_macs
+            and st_okb == 200 and resp_ok.get("recovered") is True
+            and resp_ok["usage"]["macs"] == 384 + 2144 + resp_ok["groups"][1]["macs_actual"]
+        )
+        check(f"T15f 混批额度不足：为未完成组预留 {asm_min_macs} MAC，差 1 拒绝、等值放行",
+              t15f_ok, f"tight={st_tight} ok={st_okb} total={recovery_total} "
+                       f"{json.dumps(resp_tight, ensure_ascii=False)[:250]}")
+
+        # T15g：两条路径都产出非有限值（大特征，主乘溢出）-> 422，失败链含两条路径
+        big_version = "t15-bigfeat"
+        A_big = (nf_rng.normal(size=(D, 4)) * 0.25).astype(np.float64)
+        B_big = (nf_rng.normal(size=(4, C)) * 0.25).astype(np.float64)
+        st, _ = http_request("POST", base + "/admin/adapters/line_assembly/replace",
+                             {"A": A_big.tolist(), "B": B_big.tolist(), "version": big_version})
+        X_big = np.sign(nf_rng.normal(size=(2, D))) * 1e308
+        check("T15g-pre 大特征有限但 fused/lowrank 都溢出",
+              np.isfinite(X_big).all()
+              and not np.isfinite(X_big @ ((A_big @ B_big) + W)).all()
+              and not np.isfinite(X_big @ W + (X_big @ A_big) @ B_big).all())
+        big_items = [{"features": x.tolist(), "adapter": "line_assembly"} for x in X_big]
+        st, resp = http_request("POST", base + "/infer",
+                                {"items": big_items, "strategy": "auto",
+                                 "mac_budget": 10**12, "weight_bytes_budget": 65536})
+        err = resp.get("error", {})
+        chain = err.get("details", {}).get("failed_group", {}).get("failure_chain", [])
+        t15g_ok = (
+            st == 422 and err.get("code") == "NON_FINITE_RESULT"
+            and err["details"]["recovery"]["reason"] == "ALT_PATH_ALSO_NON_FINITE"
+            and len(chain) == 2 and {c["strategy"] for c in chain} == {"fused", "lowrank"}
+            and err["details"]["actual_usage"]["macs"] > 0
+        )
+        check("T15g 两条路径均非有限：422 且失败链记录两条路径的环节，整批不出分",
+              t15g_ok, f"HTTP {st} {json.dumps(resp, ensure_ascii=False)[:500]}")
+
+        # 恢复两个适配器到 v1，避免影响后续 T13 示例客户端
+        for nm in ("line_rework", "line_assembly"):
+            st, _ = http_request("POST", base + f"/admin/adapters/{nm}/activate/v1")
+            check(f"T15-restore {nm} 激活回 v1", st == 200)
+
+        # T15h（引擎级，无 HTTP）：逐元素相加阶段溢出，但此前所有 GEMM 都有限
+        def _find_add_overflow():
+            srng = np.random.default_rng(55)
+            Wl = srng.normal(size=(D, C)) * 0.6
+            Al = srng.normal(size=(D, 2))
+            for bsc in np.logspace(-2, 6, 200):
+                Bl = srng.normal(size=(2, C)) * bsc
+                for scx in np.logspace(300, 308, 400):
+                    xl = srng.normal(size=D) * scx
+                    q1, q2, q3 = xl @ Wl, xl @ Al, (xl @ Al) @ Bl
+                    if not (np.isfinite(q1).all() and np.isfinite(q2).all()
+                            and np.isfinite(q3).all()):
+                        continue
+                    if not np.isfinite(q1 + q3).all():
+                        return Wl, Al, Bl, xl
+            raise AssertionError("未找到加法阶段溢出参数")
+
+        Wl, Al, Bl, xl = _find_add_overflow()
+        reg_lr = WeightRegistry(Wl)
+        reg_lr.register_initial("g_add", Al, Bl, version="v1")
+        pin_lr = reg_lr.pin(["g_add"])
+        spec_lr = GroupSpec("g_add", "v1", (0,), 1, 2)
+        plan_lr = plan_batch(specs=[spec_lr], d=D, c=C, mac_budget=None,
+                             weight_bytes_budget=None, strategy_pref="lowrank")
+        try:
+            execute_batch(pinned=pin_lr, plan=plan_lr,
+                          features_by_adapter={"g_add": xl[None, :]}, total_items=1)
+            t15h_ok = False
+        except NonFiniteResultError as exc:
+            t15h_ok = exc.stage == "XW+=(XA)B(elementwise_add)" and exc.strategy == "lowrank"
+        check("T15h 逐元素相加产出非有限值时立即停止该路径（GEMM 均有限）", t15h_ok)
+
+        # T15i（引擎级）：auto 恢复预检的字节闸门——lowrank 失败后 fused 备选被字节预算挡住
+        gate_rng = np.random.default_rng(31337)
+        Wg = gate_rng.normal(size=(D, C)) * 0.6
+        # 让 lowrank 在 X@W 即溢出（极大特征）；fused 备选需要物化完整权重（1536 字节）
+        Ag = gate_rng.normal(size=(D, 2)) * 0.25
+        Bg = gate_rng.normal(size=(2, C)) * 0.25
+        reg_g = WeightRegistry(Wg)
+        reg_g.register_initial("g_gate", Ag, Bg, version="v1")
+        pin_g = reg_g.pin(["g_gate"])
+        xg = np.sign(gate_rng.normal(size=(1, D))) * 1e308  # n=1 -> auto 选 lowrank
+        spec_g = GroupSpec("g_gate", "v1", (0,), 1, 2)
+        # 字节预算 1024 < fused 所需 1536
+        plan_g = plan_batch(specs=[spec_g], d=D, c=C, mac_budget=10**12,
+                            weight_bytes_budget=1024, strategy_pref="auto")
+        try:
+            execute_batch_auto(pinned=pin_g, plan=plan_g,
+                               features_by_adapter={"g_gate": xg}, total_items=1,
+                               mac_budget=10**12, weight_bytes_budget=1024)
+            t15i_ok = False
+        except NonFiniteResultError as exc:
+            t15i_ok = exc.recovery["reason"] == "WEIGHT_BYTE_GATE_BLOCKS_FUSED"
+        check("T15i auto 恢复的字节闸门：备选 fused 超字节预算时不切换并结构化报错", t15i_ok)
+
+        # T15j：非有限结果返回 422 而非 500（兜底 INTERNAL_ERROR 不再被触发）
+        st, resp = http_request("POST", base + "/infer",
+                                {"items": big_items, "strategy": "lowrank",
+                                 "mac_budget": 10**12})
+        check("T15j 非有限结果返回 422（不是 500 INTERNAL_ERROR）",
+              st == 422 and resp.get("error", {}).get("code") == "NON_FINITE_RESULT",
+              f"HTTP {st}")
+        st, _ = http_request("POST", base + "/admin/adapters/line_assembly/activate/v1")
 
         # ---- 13. 零依赖示例客户端（用系统 /usr/bin/python3，证明不依赖第三方）----
         client = ROOT / "examples" / "client.py"

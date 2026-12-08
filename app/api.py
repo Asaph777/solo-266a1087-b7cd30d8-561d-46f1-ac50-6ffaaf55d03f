@@ -43,10 +43,11 @@ from .config import (
     WEIGHTS_DIR,
 )
 from .costs import GroupSpec, plan_batch
-from .engine import execute_batch
+from .engine import NonFiniteResultError, execute_batch, execute_batch_auto
 from .errors import (
     AdapterNotFound,
     FeatureInvalid,
+    NonFiniteComputation,
     QcError,
     RequestParseError,
     WeightShapeError,
@@ -269,16 +270,35 @@ def handle_infer(body: dict[str, Any], reg: WeightRegistry = registry) -> dict[s
     )
 
     # 评分使用与核算完全相同的钉住权重和规划方案。
-    execution = execute_batch(
-        pinned=pinned,
-        plan=plan,
-        features_by_adapter=features_by_adapter,
-        total_items=len(items),
-    )
+    # auto：执行中某组路径产出非有限值时，在预算允许下用受理时同版快照
+    # 切换另一路径重算（已算好的组不重算）；显式 fused/lowrank 不切换。
+    if strategy_pref == STRATEGY_AUTO:
+        try:
+            execution = execute_batch_auto(
+                pinned=pinned,
+                plan=plan,
+                features_by_adapter=features_by_adapter,
+                total_items=len(items),
+                mac_budget=mac_budget,
+                weight_bytes_budget=byte_budget,
+            )
+        except NonFiniteResultError as exc:
+            raise _non_finite_error(exc, plan, mac_budget, byte_budget) from exc
+    else:
+        try:
+            execution = execute_batch(
+                pinned=pinned,
+                plan=plan,
+                features_by_adapter=features_by_adapter,
+                total_items=len(items),
+            )
+        except NonFiniteResultError as exc:
+            raise _non_finite_error(exc, plan, mac_budget, byte_budget) from exc
 
     versions = {name: pinned.adapter(name).version for name in order}
     item_versions = [versions[it["adapter"]] for it in items]
 
+    # 组执行信息按规划顺序对齐（重算组的 strategy 是最终出分路径）。
     group_actual = {g.adapter: g for g in execution.groups}
     groups_out = []
     for gp in plan.groups:
@@ -286,11 +306,21 @@ def handle_infer(body: dict[str, Any], reg: WeightRegistry = registry) -> dict[s
         groups_out.append(
             {
                 **gp.to_dict(),
+                "strategy": actual.strategy,
+                "planned_strategy": actual.planned_strategy or gp.strategy,
+                "recovered": actual.planned_strategy is not None
+                and actual.planned_strategy != actual.strategy,
+                "failed_attempts": actual.failed_attempts,
                 "macs_actual": actual.macs,
                 "elapsed_ms": round(actual.elapsed_ms, 4),
                 "weight_bytes_peak_actual": actual.weight_bytes_peak,
             }
         )
+
+    fallback_events = [ev.to_dict() for ev in execution.fallback_events]
+    failed_attempt_macs_total = sum(
+        ev["failed_attempt_macs"] for ev in fallback_events
+    )
 
     return {
         "ok": True,
@@ -304,12 +334,21 @@ def handle_infer(body: dict[str, Any], reg: WeightRegistry = registry) -> dict[s
         # 常见别名，方便不同调用方读取版号与实际用量。
         "adapter_versions": versions,
         "item_versions": item_versions,
+        # macs 是整批实际计入的全部 MAC（含失败尝试）；successful_macs
+        # 是最终出分路径的 MAC 之和，便于调用方分别核对。
         "macs": execution.macs,
+        "successful_macs": execution.macs - failed_attempt_macs_total,
+        "failed_attempt_macs": failed_attempt_macs_total,
         "weight_bytes_peak": execution.weight_bytes_peak,
+        "recovered": bool(fallback_events),
+        "fallback_count": len(fallback_events),
+        "fallback_events": fallback_events,
         "usage": {
             "macs": execution.macs,
             "mac_count": execution.macs,
             "mac": execution.macs,
+            "successful_macs": execution.macs - failed_attempt_macs_total,
+            "failed_attempt_macs": failed_attempt_macs_total,
             "mac_budget": mac_budget,
             "mac_within_budget": mac_budget is None or execution.macs <= mac_budget,
             "weight_bytes_peak": execution.weight_bytes_peak,
@@ -319,6 +358,7 @@ def handle_infer(body: dict[str, Any], reg: WeightRegistry = registry) -> dict[s
             "weight_bytes_within_budget": byte_budget is None
             or execution.weight_bytes_peak <= byte_budget,
             "gemm_count": len(execution.gemm_events),
+            "fallback_count": len(fallback_events),
             "elapsed_ms": round(execution.elapsed_ms, 4),
             "float64_bytes_per_element": ITEMSIZE_FLOAT64,
         },
@@ -326,6 +366,64 @@ def handle_infer(body: dict[str, Any], reg: WeightRegistry = registry) -> dict[s
         "plan": plan.to_dict(),
         "served_at": time.time(),
     }
+
+
+def _non_finite_error(
+    exc: NonFiniteResultError,
+    plan,
+    mac_budget: int | None,
+    byte_budget: int | None,
+) -> NonFiniteComputation:
+    """把引擎层非有限值异常转成结构化业务错误（整批不出分，HTTP 422）。"""
+    gp = next((g for g in plan.groups if g.adapter == exc.adapter), None)
+    recovery = getattr(exc, "recovery", None) or {
+        "recoverable": False,
+        "reason": "EXPLICIT_STRATEGY_NO_SWITCH",
+        "message": "请求显式指定了计算路径，按约定不进行路径切换。",
+    }
+    details: dict[str, Any] = {
+        "reason": "NON_FINITE_RESULT",
+        "recovery": recovery,
+        "failed_group": {
+            "adapter": exc.adapter,
+            "version": exc.version,
+            "group_index": exc.group_index,
+            "strategy": exc.strategy,
+            "stage": exc.stage,
+            "detail": exc.detail,
+            # 两条路径都失败时给出完整失败链；单路径失败时只有当前一条。
+            "failure_chain": recovery.get("failure_chain", [
+                {"strategy": exc.strategy, "stage": exc.stage, "detail": exc.detail}
+            ]),
+        },
+        "planned_groups": [
+            {
+                "adapter": g.adapter,
+                "version": g.version,
+                "n": g.n,
+                "rank": g.rank,
+                "strategy": g.strategy,
+                "macs_fused": g.macs_fused,
+                "macs_lowrank": g.macs_lowrank,
+            }
+            for g in plan.groups
+        ],
+        "actual_usage": {
+            # 失败尝试也计入整批 MAC 与额外完整权重字节峰值。
+            "macs": exc.macs_at_failure,
+            "weight_bytes_peak": exc.weight_bytes_peak_at_failure,
+            "mac_budget": mac_budget,
+            "weight_bytes_budget": byte_budget,
+        },
+    }
+    message = (
+        f"产线 {exc.adapter}（适配器版号 {exc.version}）在 {exc.strategy} 路径的环节 "
+        f"{exc.stage} 计算出非有限值（NaN/Inf），该路径已立即停止；"
+        f"恢复结论：{recovery.get('message')} "
+        f"截至失败实际已用 {exc.macs_at_failure:,} 次 MAC、额外完整权重字节峰值 "
+        f"{exc.weight_bytes_peak_at_failure:,} 字节。整批不出分，请检查特征量级或权重范围。"
+    )
+    return NonFiniteComputation(message, details)
 
 
 # ---------------------------------------------------------------------------
@@ -388,6 +486,20 @@ def _replace_adapter(name: str, payload: dict[str, Any]) -> dict[str, Any]:
 @app.post("/adapters/{name}/replace")
 def replace_adapter(name: str, payload: dict = Body(...)) -> dict[str, Any]:
     return _replace_adapter(name, payload)
+
+
+@app.post("/admin/adapters/{name}/activate/{version}")
+@app.post("/adapters/{name}/activate/{version}")
+def activate_adapter(name: str, version: str) -> dict[str, Any]:
+    """把当前生效版切回已存在的历史版本（运维回滚，不新建快照）。"""
+    snap = registry.activate(name, version)
+    return {
+        "ok": True,
+        "message": f"适配器 {name} 已激活历史版本 {snap.version}（秩 r={snap.rank}）；"
+        "新请求立即生效，在途批次继续使用受理时钉住的版本。",
+        "adapter": snap.summary(),
+        "current": registry.adapter_detail(name),
+    }
 
 
 @app.post("/infer")

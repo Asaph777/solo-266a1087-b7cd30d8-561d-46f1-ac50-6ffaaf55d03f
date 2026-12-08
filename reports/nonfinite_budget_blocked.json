@@ -1,0 +1,54 @@
+{
+  "ok": false,
+  "error": {
+    "code": "NON_FINITE_RESULT",
+    "message": "产线 line_rework（适配器版号 evidence-r2）在 fused 路径的环节 A@B(merge) 计算出非有限值（NaN/Inf），该路径已立即停止；恢复结论：重算前预检：已消耗（含失败尝试）384 MAC，本组改走 lowrank 需 2,144，其余 0 个未完成组至少还需 0，合计 2,528 超过 MAC 预算 1,920，无法在预算内恢复。 截至失败实际已用 384 次 MAC、额外完整权重字节峰值 0 字节。整批不出分，请检查特征量级或权重范围。",
+    "details": {
+      "reason": "NON_FINITE_RESULT",
+      "recovery": {
+        "recoverable": false,
+        "reason": "RECOVERY_MAC_BUDGET_EXCEEDED",
+        "message": "重算前预检：已消耗（含失败尝试）384 MAC，本组改走 lowrank 需 2,144，其余 0 个未完成组至少还需 0，合计 2,528 超过 MAC 预算 1,920，无法在预算内恢复。",
+        "alt_strategy": "lowrank",
+        "spent_macs_including_failed_attempt": 384,
+        "retry_macs": 2144,
+        "remaining_groups_minimum_macs": 0,
+        "projected_total_macs": 2528,
+        "mac_budget": 1920,
+        "remaining_groups": []
+      },
+      "failed_group": {
+        "adapter": "line_rework",
+        "version": "evidence-r2",
+        "group_index": 0,
+        "strategy": "fused",
+        "stage": "A@B(merge)",
+        "detail": "结果数组 shape=(32, 6) 含非有限值：NaN 0 个、±Inf 192 个",
+        "failure_chain": [
+          {
+            "strategy": "fused",
+            "stage": "A@B(merge)",
+            "detail": "结果数组 shape=(32, 6) 含非有限值：NaN 0 个、±Inf 192 个"
+          }
+        ]
+      },
+      "planned_groups": [
+        {
+          "adapter": "line_rework",
+          "version": "evidence-r2",
+          "n": 8,
+          "rank": 2,
+          "strategy": "fused",
+          "macs_fused": 1920,
+          "macs_lowrank": 2144
+        }
+      ],
+      "actual_usage": {
+        "macs": 384,
+        "weight_bytes_peak": 0,
+        "mac_budget": 1920,
+        "weight_bytes_budget": 65536
+      }
+    }
+  }
+}

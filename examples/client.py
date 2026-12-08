@@ -12,12 +12,14 @@
     python3 examples/client.py --base-url http://127.0.0.1:8000
     python3 examples/client.py --replace-demo      # 运行中替换适配器（含换秩）后再评分
     python3 examples/client.py --budget-demo       # 演示两项额度超限时的推理前拒绝
+    python3 examples/client.py --nonfinite-demo    # 演示非有限值防护：auto 回退/显式不切换/额度不足
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 import sys
 import urllib.error
@@ -201,13 +203,124 @@ def demo_budget(base_url: str) -> int:
     return 0 if ok else 1
 
 
+def demo_nonfinite(base_url: str) -> int:
+    """非有限值（NaN/Inf）防护与 auto 同版快照路径切换的完整走查。
+
+    输入特征与替换的权重**全部是有限值**，只是数值巨大，使 float64 在
+    fused 合并乘法 ``A@B`` 阶段溢出为 Inf；小特征下 lowrank 路径仍全程
+    有限，因此 auto 可以同版快照切换恢复。结束后把适配器激活回 v1。
+    """
+    ok = True
+    line = "line_rework"
+    rng = random.Random(20261208)
+
+    def rand(scale: float) -> float:
+        return rng.gauss(0.0, 1.0) * scale
+
+    print("== 非有限值演示 0：把 line_rework 替换为“有限但巨大”的 r=2 权重（A@B 会溢出） ==")
+    rank = 2
+    A = [[rand(1e200) for _ in range(rank)] for _ in range(D)]
+    B = [[rand(1e200) for _ in range(C)] for _ in range(rank)]
+    status, resp = call(
+        base_url, "POST", f"/admin/adapters/{line}/replace",
+        {"A": A, "B": B, "rank": rank, "version": "demo-nonfinite-r2"},
+    )
+    if not (status == 200 and resp.get("ok")):
+        print(f"替换失败 HTTP {status}: {json.dumps(resp, ensure_ascii=False)[:400]}")
+        return 1
+    print(f"  替换成功 version={resp['adapter']['version']}（权重元素均为有限值）")
+
+    # 小特征：让 X@A / (XA)B 不溢出，lowrank 全程有限。
+    items = [
+        {"features": [rand(1e-210) for _ in range(D)], "adapter": line}
+        for _ in range(8)
+    ]
+
+    print("== 非有限值演示 1：auto + 宽松预算，fused 溢出后自动切 lowrank（同版快照，已算组不重算） ==")
+    status, resp = call(
+        base_url, "POST", "/infer",
+        {"items": items, "strategy": "auto", "mac_budget": 10**12,
+         "weight_bytes_budget": 65536},
+    )
+    if status == 200 and resp.get("ok") and resp.get("recovered"):
+        ev = resp["fallback_events"][0]
+        g0 = resp["groups"][0]
+        print(f"  恢复成功：{ev['from_strategy']}({ev['failure_stage']} 产出 Inf) "
+              f"-> {ev['to_strategy']}；版号仍为 {ev['version']}")
+        print(f"  组最终策略 planned={g0['planned_strategy']} final={g0['strategy']}；"
+              f"失败尝试 MAC={ev['failed_attempt_macs']}，重算 MAC={ev['retry_macs']}")
+        print(f"  整批实际 MAC={resp['usage']['macs']}（含失败尝试 "
+              f"{resp['usage']['failed_attempt_macs']}），字节峰值="
+              f"{resp['usage']['weight_bytes_peak']}，logits 全部有限="
+              f"{all(math.isfinite(x) for row in resp['logits'] for x in row)}")
+    else:
+        ok = False
+        print(f"  意外失败 HTTP {status}: {json.dumps(resp, ensure_ascii=False)[:400]}")
+
+    print("== 非有限值演示 2：显式 strategy=fused，按约定不切换，返回 422 结构化错误 ==")
+    status, resp = call(
+        base_url, "POST", "/infer",
+        {"items": items, "strategy": "fused", "mac_budget": 10**12,
+         "weight_bytes_budget": 65536},
+    )
+    err = resp.get("error", {})
+    fg = err.get("details", {}).get("failed_group", {})
+    good = (status == 422 and err.get("code") == "NON_FINITE_RESULT"
+            and fg.get("adapter") == line and fg.get("stage") == "A@B(merge)")
+    print(f"  HTTP {status} code={err.get('code')}；产线={fg.get('adapter')} "
+          f"版号={fg.get('version')} 环节={fg.get('stage')}")
+    print(f"  实际用量={err.get('details', {}).get('actual_usage')}")
+    if not good:
+        ok = False
+
+    print("== 非有限值演示 3：auto 但 MAC 预算只够原 fused 规划（1920），恢复需 2528 -> 422 额度不足 ==")
+    status, resp = call(
+        base_url, "POST", "/infer",
+        {"items": items, "strategy": "auto", "mac_budget": 1920,
+         "weight_bytes_budget": 65536},
+    )
+    err = resp.get("error", {})
+    rec = err.get("details", {}).get("recovery", {})
+    good = (status == 422 and err.get("code") == "NON_FINITE_RESULT"
+            and rec.get("reason") == "RECOVERY_MAC_BUDGET_EXCEEDED"
+            and rec.get("projected_total_macs") == 2528)
+    print(f"  HTTP {status} code={err.get('code')} reason={rec.get('reason')} "
+          f"合计需 {rec.get('projected_total_macs')} > 预算 1920，整批不出分")
+    if not good:
+        ok = False
+
+    print("== 非有限值演示 4：预算放宽到 2528（含失败尝试）-> 边界含等号，恢复成功 ==")
+    status, resp = call(
+        base_url, "POST", "/infer",
+        {"items": items, "strategy": "auto", "mac_budget": 2528,
+         "weight_bytes_budget": 65536},
+    )
+    good = status == 200 and resp.get("recovered") and resp["usage"]["macs"] == 2528
+    print(f"  HTTP {status} recovered={resp.get('recovered')} 实际 MAC={resp.get('usage', {}).get('macs')}")
+    if not good:
+        ok = False
+
+    print("== 非有限值演示 5：激活回原始 v1，服务恢复样例状态 ==")
+    status, resp = call(base_url, "POST", f"/admin/adapters/{line}/activate/v1")
+    print(f"  HTTP {status} 当前版本={resp.get('adapter', {}).get('version') if status == 200 else resp}")
+    if status != 200:
+        ok = False
+
+    print("CLIENT_OK nonfinite" if ok else "CLIENT_FAIL nonfinite")
+    return 0 if ok else 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="QC LoRA 服务 API 示例（纯标准库）")
     parser.add_argument("--base-url", default=__import__("os").environ.get("BASE_URL", "http://127.0.0.1:8000"))
     parser.add_argument("--replace-demo", action="store_true", help="演示运行中换适配器/换秩")
     parser.add_argument("--budget-demo", action="store_true", help="演示两项额度限制")
+    parser.add_argument("--nonfinite-demo", action="store_true",
+                        help="演示非有限值防护：auto 回退/显式不切换/额度不足")
     args = parser.parse_args()
 
+    if args.nonfinite_demo:
+        return demo_nonfinite(args.base_url)
     if args.budget_demo:
         return demo_budget(args.base_url)
     if args.replace_demo:

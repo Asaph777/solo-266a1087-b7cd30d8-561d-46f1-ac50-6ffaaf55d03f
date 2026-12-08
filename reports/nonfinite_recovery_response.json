@@ -1,0 +1,202 @@
+{
+  "ok": true,
+  "service": "qc-lora-batch",
+  "logits": [
+    [
+      -1.634238762083566e+190,
+      -7.166256051792389e+189,
+      3.961046885768971e+189,
+      1.08922818972209e+191,
+      5.548943229383354e+190,
+      -5.278972250452499e+190
+    ],
+    [
+      -1.7260034924109407e+190,
+      1.3347143306999995e+190,
+      1.8187753284277807e+189,
+      1.5221122895830908e+191,
+      1.0191969411008098e+191,
+      -6.379658103889177e+190
+    ],
+    [
+      -4.430973604548782e+188,
+      2.843151960532092e+190,
+      -3.1289695487217213e+189,
+      5.382802701877491e+190,
+      6.078563133645766e+190,
+      -1.2438648805408799e+190
+    ],
+    [
+      9.804939321878872e+189,
+      2.835515236131211e+190,
+      -5.096178925881168e+189,
+      -2.259796469171027e+190,
+      1.6524715067267787e+190,
+      2.2422257186019017e+190
+    ],
+    [
+      -6.029484821906704e+188,
+      2.375322021114847e+190,
+      -2.569232562798463e+189,
+      4.670359006466673e+190,
+      5.178528004932568e+190,
+      -1.1183036197862726e+190
+    ],
+    [
+      1.4428808636019643e+190,
+      1.4098687339986255e+190,
+      -4.37586890102188e+189,
+      -8.235686424901367e+190,
+      -3.2897930554642076e+190,
+      4.362006184978389e+190
+    ],
+    [
+      2.2827926601756997e+190,
+      2.2598678266899235e+190,
+      -6.956225375509433e+189,
+      -1.2977661524485542e+191,
+      -5.1441209546975535e+190,
+      6.889894692502527e+190
+    ],
+    [
+      2.4209635138170702e+190,
+      2.7672736238749046e+190,
+      -7.796282589540513e+189,
+      -1.310447926897498e+191,
+      -4.68795871568261e+190,
+      7.16440655309013e+190
+    ]
+  ],
+  "item_count": 8,
+  "logit_dim": 6,
+  "dtype": "float64",
+  "base_version": "base-w-v1",
+  "versions": {
+    "line_rework": "evidence-r2"
+  },
+  "adapter_versions": {
+    "line_rework": "evidence-r2"
+  },
+  "item_versions": [
+    "evidence-r2",
+    "evidence-r2",
+    "evidence-r2",
+    "evidence-r2",
+    "evidence-r2",
+    "evidence-r2",
+    "evidence-r2",
+    "evidence-r2"
+  ],
+  "macs": 2528,
+  "successful_macs": 2144,
+  "failed_attempt_macs": 384,
+  "weight_bytes_peak": 0,
+  "recovered": true,
+  "fallback_count": 1,
+  "fallback_events": [
+    {
+      "adapter": "line_rework",
+      "version": "evidence-r2",
+      "group_index": 0,
+      "from_strategy": "fused",
+      "to_strategy": "lowrank",
+      "failure_stage": "A@B(merge)",
+      "failure_detail": "结果数组 shape=(32, 6) 含非有限值：NaN 0 个、±Inf 192 个",
+      "failed_attempt_macs": 384,
+      "failed_attempt_weight_bytes_peak": 0,
+      "retry_macs": 2144,
+      "retry_weight_bytes_peak": 0,
+      "reason": "AUTO_NON_FINITE_FALLBACK: 规划路径产出非有限值，同版快照切换另一路径重算成功"
+    }
+  ],
+  "usage": {
+    "macs": 2528,
+    "mac_count": 2528,
+    "mac": 2528,
+    "successful_macs": 2144,
+    "failed_attempt_macs": 384,
+    "mac_budget": 1000000000000,
+    "mac_within_budget": true,
+    "weight_bytes_peak": 0,
+    "bytes_peak": 0,
+    "weight_bytes": 0,
+    "weight_bytes_budget": 65536,
+    "weight_bytes_within_budget": true,
+    "gemm_count": 4,
+    "fallback_count": 1,
+    "elapsed_ms": 0.2403,
+    "float64_bytes_per_element": 8
+  },
+  "groups": [
+    {
+      "adapter": "line_rework",
+      "version": "evidence-r2",
+      "item_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "count": 8,
+      "rank": 2,
+      "strategy": "lowrank",
+      "macs": 1920,
+      "weight_bytes_peak": 1536,
+      "macs_fused": 1920,
+      "macs_lowrank": 2144,
+      "bytes_fused_required": 1536,
+      "planned_strategy": "fused",
+      "recovered": true,
+      "failed_attempts": [
+        {
+          "strategy": "fused",
+          "stage": "A@B(merge)",
+          "detail": "结果数组 shape=(32, 6) 含非有限值：NaN 0 个、±Inf 192 个",
+          "macs": 384,
+          "weight_bytes_peak": 0
+        }
+      ],
+      "macs_actual": 2144,
+      "elapsed_ms": 0.0763,
+      "weight_bytes_peak_actual": 0
+    }
+  ],
+  "plan": {
+    "strategy_pref": "auto",
+    "feasible": true,
+    "total_macs": 1920,
+    "weight_bytes_peak": 1536,
+    "mac_budget": 1000000000000,
+    "weight_bytes_budget": 65536,
+    "fused_bytes_required": 1536,
+    "groups": [
+      {
+        "adapter": "line_rework",
+        "version": "evidence-r2",
+        "item_indices": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "count": 8,
+        "rank": 2,
+        "strategy": "fused",
+        "macs": 1920,
+        "weight_bytes_peak": 1536,
+        "macs_fused": 1920,
+        "macs_lowrank": 2144,
+        "bytes_fused_required": 1536
+      }
+    ]
+  },
+  "served_at": 1796710819.7356236
+}
